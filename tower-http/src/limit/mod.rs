@@ -3,8 +3,10 @@
 //! Supported metrics:
 //!
 //! - [Request body limits][]: Limit size of request body
+//! - [Concurrency limits][]: Limit number of concurrent requests
 //!
 //! [Request body limits]: body_limit
+//! [Concurrency limits]: concurrency_limit
 
 #[cfg(feature = "limit")]
 pub mod body_limit;
@@ -19,3 +21,6 @@ pub use body_limit::RequestBodyLimitLayer;
 pub use body_limit::ResponseBody;
 #[cfg(feature = "limit")]
 pub use body_limit::ResponseFuture;
+
+#[cfg(feature = "concurrency-limit")]
+pub mod concurrency_limit;
