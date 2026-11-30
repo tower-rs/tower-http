@@ -633,7 +633,7 @@ impl ServeVariant {
                                 #[cfg(windows)]
                                 {
                                     use std::os::windows::ffi::OsStrExt;
-                                    if is_reserved_dos_name(|| comp.encode_wide()) {
+                                    if is_invalid_windows_name(|| comp.encode_wide()) {
                                         return None;
                                     }
                                 }
@@ -654,6 +654,15 @@ impl ServeVariant {
             ServeVariant::SingleFile { mime: _ } => Some(base_path.to_path_buf()),
         }
     }
+}
+
+#[cfg(any(windows, test))]
+fn is_invalid_windows_name<F, I>(mut get_iter: F) -> bool
+where
+    F: FnMut() -> I,
+    I: Iterator<Item = u16>,
+{
+    get_iter().any(|c| c == b':' as u16) || is_reserved_dos_name(get_iter)
 }
 
 /// Check whether a component name matches a reserved Windows DOS device name.
