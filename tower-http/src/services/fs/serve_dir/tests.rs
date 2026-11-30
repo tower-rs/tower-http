@@ -1261,6 +1261,20 @@ fn verify_windows_device(name: &str, is_positive: bool) {
 }
 
 #[test]
+fn test_is_invalid_windows_name() {
+    use super::is_invalid_windows_name;
+
+    assert!(is_invalid_windows_name(
+        || "public.txt:hidden".encode_utf16()
+    ));
+    assert!(is_invalid_windows_name(
+        || "public.txt:Zone.Identifier".encode_utf16()
+    ));
+    assert!(is_invalid_windows_name(|| "CON".encode_utf16()));
+    assert!(!is_invalid_windows_name(|| "public.txt".encode_utf16()));
+}
+
+#[test]
 fn test_is_reserved_dos_name() {
     use super::is_reserved_dos_name;
 
@@ -2154,6 +2168,29 @@ mod memory_backend {
 
         let body = body_into_text(res.into_body()).await;
         assert_eq!(body, "Hello, world!");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn reject_windows_alternate_data_stream_paths() {
+        let backend = MemBackend::new()
+            .with_file("./assets/public.txt", "public")
+            .with_file("./assets/public.txt:hidden", "secret");
+        let svc = ServeDir::with_backend("assets", backend);
+
+        for uri in ["/public.txt:hidden", "/public.txt%3Ahidden"] {
+            let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+            let res = svc.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        let req = Request::builder()
+            .uri("/public.txt")
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(body_into_text(res.into_body()).await, "public");
     }
 
     #[tokio::test]
