@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fs`: `ServeDir` and `ServeFile` now honor `If-Range`. A `Range` header is only
   served when `If-Range` is absent or matches the file's `ETag` (strong comparison)
   or `Last-Modified` date; otherwise the full file is sent with `200 OK`
+- `decompression`: re-enable `multiple_members` on the gzip decoder, so responses carrying
+  concatenated gzip members decode in full again. This reverts the decoder change in ([#621]),
+  which is no longer needed now that an impossible member header is rejected as soon as the bytes
+  contradict it (async-compression 0.4.48) ([#738])
+
+[#738]: https://github.com/tower-rs/tower-http/pull/738
 
 # 0.7.1
 
