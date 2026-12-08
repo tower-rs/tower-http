@@ -617,6 +617,53 @@ mod tests {
         assert!(!res.headers().contains_key("x-saw-cookie"));
     }
 
+    #[tokio::test]
+    async fn same_origin_follows_relative_redirect_from_mixed_case_host() {
+        let svc = ServiceBuilder::new()
+            .layer(FollowRedirectLayer::with_policy(SameOrigin::new()))
+            .service_fn(relative_redirect);
+        let req = Request::builder()
+            .uri("http://Example.com/old")
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.extensions().get::<RequestUri>().unwrap().0,
+            "http://example.com/new"
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_credentials_on_relative_redirect_from_mixed_case_host() {
+        let svc = ServiceBuilder::new()
+            .layer(FollowRedirectLayer::with_policy(FilterCredentials::new()))
+            .service_fn(relative_redirect);
+        let req = Request::builder()
+            .uri("http://Example.com/old")
+            .header(http::header::AUTHORIZATION, "Bearer secret")
+            .header(http::header::COOKIE, "42")
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.headers().contains_key(http::header::AUTHORIZATION));
+        assert!(res.headers().contains_key(http::header::COOKIE));
+    }
+
+    /// Redirects `/old` to the relative reference `/new`, echoing the request headers back on the
+    /// response.
+    async fn relative_redirect<B>(req: Request<B>) -> Result<Response<u64>, Infallible> {
+        let mut res = Response::new(0);
+        *res.headers_mut() = req.headers().clone();
+        if req.uri().path() == "/old" {
+            *res.status_mut() = StatusCode::FOUND;
+            res.headers_mut()
+                .insert(LOCATION, HeaderValue::from_static("/new"));
+        }
+        Ok::<_, Infallible>(res)
+    }
+
     /// Redirects `a.example.com` to `b.example.com` once, then echoes the final request's
     /// extensions back on the response.
     async fn cross_origin<B>(req: Request<B>) -> Result<Response<u64>, Infallible> {
