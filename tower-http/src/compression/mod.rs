@@ -489,6 +489,41 @@ mod tests {
         assert_eq!(collected, "Hello");
     }
 
+    /// A 204 or 304 has no content (RFC 9110 §6.4.1), so it is never coded, even when its body
+    /// has no known size (over HTTP/2 the coded body would be a DATA frame on a 304).
+    #[tokio::test]
+    async fn should_not_compress_responses_without_content() {
+        for status in [http::StatusCode::NO_CONTENT, http::StatusCode::NOT_MODIFIED] {
+            let svc = service_fn(move |_| async move {
+                let stream = futures_util::stream::empty::<Result<Bytes, std::io::Error>>();
+                let mut res = Response::new(Body::from_stream(stream));
+                *res.status_mut() = status;
+                Ok::<_, std::io::Error>(res)
+            });
+            let mut svc = Compression::new(svc);
+
+            let req = Request::builder()
+                .header(ACCEPT_ENCODING, "gzip")
+                .body(Body::empty())
+                .unwrap();
+            let res = svc.ready().await.unwrap().call(req).await.unwrap();
+
+            assert_eq!(res.status(), status);
+            assert!(
+                !res.headers().contains_key(CONTENT_ENCODING),
+                "{:?} was coded",
+                status
+            );
+            let collected = res.into_body().collect().await.unwrap().to_bytes();
+            assert!(
+                collected.is_empty(),
+                "{:?} got a body of {} bytes",
+                status,
+                collected.len()
+            );
+        }
+    }
+
     #[tokio::test]
     async fn should_strip_accept_ranges_header_when_compressing() {
         let svc = service_fn(|_| async {
