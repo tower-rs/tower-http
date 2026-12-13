@@ -104,6 +104,14 @@ where
 
         Poll::Ready(frame.transpose().map_err(Into::into).transpose())
     }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.body.size_hint()
+    }
 }
 
 /// Error for [`TimeoutBody`] and [`DeadlineBody`][super::DeadlineBody].
@@ -189,5 +197,18 @@ mod tests {
         let timeout_body = TimeoutBody::new(timeout_sleep, mock_body);
 
         assert!(timeout_body.boxed().frame().await.unwrap().is_err());
+    }
+
+    #[test]
+    fn test_size_hint_and_is_end_stream() {
+        let timeout = Duration::from_secs(1);
+        let full = http_body_util::Full::new(Bytes::from_static(b"meow"));
+        let timeout_body = TimeoutBody::new(timeout, full);
+        assert_eq!(timeout_body.size_hint().exact(), Some(4));
+        assert!(!timeout_body.is_end_stream());
+        let empty = http_body_util::Empty::<Bytes>::new();
+        let timeout_body = TimeoutBody::new(timeout, empty);
+        assert_eq!(timeout_body.size_hint().exact(), Some(0));
+        assert!(timeout_body.is_end_stream());
     }
 }
