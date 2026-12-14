@@ -9,6 +9,7 @@ use crate::content_encoding::{Encoding, QValue};
 use bytes::Bytes;
 use http::{header, HeaderValue, Method, Request, Uri};
 use http_body_util::Empty;
+use percent_encoding::{utf8_percent_encode, CONTROLS};
 use std::{
     ffi::OsStr,
     io::{self, ErrorKind, SeekFrom},
@@ -454,8 +455,10 @@ async fn maybe_redirect_or_append_path<B: Backend>(
             Ok(uri) => uri,
             Err(err) => return Ok(Some(err)),
         };
-        let location = HeaderValue::from_str(&uri.to_string()).unwrap();
-        Ok(Some(OpenFileOutput::Redirect { location }))
+        match HeaderValue::from_str(&uri.to_string()) {
+            Ok(location) => Ok(Some(OpenFileOutput::Redirect { location })),
+            Err(_) => Ok(Some(OpenFileOutput::InvalidRedirectUri)),
+        }
     }
 }
 
@@ -525,6 +528,9 @@ fn append_slash_on_path(uri: &Uri, redirect_path_prefix: &str) -> Result<Uri, Op
         location.push('?');
         location.push_str(query);
     }
+    // The request target may contain raw non-ASCII bytes, which are not valid in
+    // a `Location` header value, so percent-encode them.
+    let location = utf8_percent_encode(&location, CONTROLS).to_string();
 
     Uri::builder()
         .path_and_query(location)

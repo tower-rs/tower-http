@@ -2282,6 +2282,20 @@ mod memory_backend {
     }
 
     #[tokio::test]
+    async fn directory_redirect_with_non_ascii_path_from_memory() {
+        let backend = MemBackend::new().with_dir("./assets/café");
+
+        let svc = ServeDir::with_backend("assets", backend);
+
+        let uri = http::Uri::from_maybe_shared(Bytes::from_static("/café".as_bytes())).unwrap();
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+
+        assert_eq!(res.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(res.headers()["location"], "/caf%C3%A9/");
+    }
+
+    #[tokio::test]
     async fn directory_serves_index_html_from_memory() {
         let backend = MemBackend::new()
             .with_dir("./assets/sub")
