@@ -528,30 +528,13 @@ async fn redirect_to_trailing_slash_with_redirect_path_prefix() {
         ("/foo", "/src", "/foo/src/"),
         ("/foo/", "/src", "/foo//src/"),
         ("", "/src", "/src/"),
+        ("", "//src", "/src/"),
+        ("", "///s%72c?key=value", "/s%72c/?key=value"),
+        ("", "https://other.example/src", "/src/"),
+        ("/", "/src", "/src/"),
+        (r"/\foo", "/src", "/%5Cfoo/src/"),
         ("/foo", "/src?key=value", "/foo/src/?key=value"),
         ("/foo", "/s%72c", "/foo/s%72c/"),
-    ];
-
-    for (prefix, uri, expected_location) in cases {
-        let svc = ServeDir::new(".").redirect_path_prefix(prefix);
-
-        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
-        let res = svc.oneshot(req).await.unwrap();
-
-        assert_eq!(res.status(), StatusCode::TEMPORARY_REDIRECT);
-
-        let location = &res.headers()[http::header::LOCATION];
-        assert_eq!(location, expected_location);
-    }
-}
-
-#[tokio::test]
-async fn redirect_to_trailing_slash_collapses_leading_slashes() {
-    let cases = [
-        ("", "//src", "/src/"),
-        ("", "///src?key=value", "/src/?key=value"),
-        ("/", "/src", "/src/"),
-        ("/foo", "//src", "/foo/src/"),
     ];
 
     for (prefix, uri, expected_location) in cases {

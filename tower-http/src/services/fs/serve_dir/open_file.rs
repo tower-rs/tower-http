@@ -451,7 +451,7 @@ async fn maybe_redirect_or_append_path<B: Backend>(
         path_to_file.push("index.html");
         Ok(None)
     } else {
-        let uri = match append_slash_on_path(uri.clone(), redirect_path_prefix) {
+        let uri = match append_slash_on_path(uri, redirect_path_prefix) {
             Ok(uri) => uri,
             Err(err) => return Ok(Some(err)),
         };
@@ -514,54 +514,33 @@ async fn is_dir<B: Backend>(path_to_file: &Path, backend: &B) -> io::Result<Opti
     }
 }
 
-fn append_slash_on_path(uri: Uri, redirect_path_prefix: &str) -> Result<Uri, OpenFileOutput> {
-    let http::uri::Parts {
-        scheme,
-        authority,
-        path_and_query,
-        ..
-    } = uri.into_parts();
-
-    let mut uri_builder = Uri::builder();
-
-    if let Some(scheme) = scheme {
-        uri_builder = uri_builder.scheme(scheme);
+fn append_slash_on_path(uri: &Uri, redirect_path_prefix: &str) -> Result<Uri, OpenFileOutput> {
+    // A Location starting with "//" would be interpreted as a new authority.
+    // Normalize after prepending the prefix, which may itself be "/".
+    let path = format!("{redirect_path_prefix}{}", uri.path());
+    let path = path.trim_start_matches('/');
+    let mut location = format!("/{path}/");
+    // Browsers also treat a leading backslash as a slash in HTTP URLs.
+    if path.starts_with('\\') {
+        location.replace_range(1..2, "%5C");
     }
-
-    if let Some(authority) = authority {
-        uri_builder = uri_builder.authority(authority);
+    if let Some(query) = uri.query() {
+        location.push('?');
+        location.push_str(query);
     }
-
-    let (path, query) = match &path_and_query {
-        Some(path_and_query) => (
-            path_and_query.path().trim_start_matches('/'),
-            path_and_query.query(),
-        ),
-        None => ("", None),
-    };
-
-    // Collapse leading slashes so the redirect is always a path on the same
-    // origin. `//example.com/` would otherwise be read as a network-path reference.
-    let path = format!("{redirect_path_prefix}/{path}/");
-    let mut path_and_query = format!("/{}", path.trim_start_matches('/'));
-
-    if let Some(query) = query {
-        path_and_query.push('?');
-        path_and_query.push_str(query);
-    }
-
     // The request target may contain raw non-ASCII bytes, which are not valid in
     // a `Location` header value, so percent-encode them.
-    let path_and_query = utf8_percent_encode(&path_and_query, CONTROLS).to_string();
+    let location = utf8_percent_encode(&location, CONTROLS).to_string();
 
-    let uri_builder = uri_builder.path_and_query(path_and_query);
+    Uri::builder()
+        .path_and_query(location)
+        .build()
+        .map_err(|_err| {
+            #[cfg(feature = "tracing")]
+            tracing::error!(err = ?_err, "redirect uri failed to build");
 
-    uri_builder.build().map_err(|_err| {
-        #[cfg(feature = "tracing")]
-        tracing::error!(err = ?_err, "redirect uri failed to build");
-
-        OpenFileOutput::InvalidRedirectUri
-    })
+            OpenFileOutput::InvalidRedirectUri
+        })
 }
 
 #[test]
