@@ -70,6 +70,8 @@ where
         let should_compress = !res.headers().contains_key(header::CONTENT_ENCODING)
             // never compress responses that are ranges
             && !res.headers().contains_key(header::CONTENT_RANGE)
+            // never code a response that has no content
+            && !status_forbids_content(res.status())
             && self.predicate.should_compress(&res);
 
         let (mut parts, body) = res.into_parts();
@@ -157,4 +159,11 @@ fn contains_ignore_ascii_case(mut haystack: &[u8], needle: &[u8]) -> bool {
     }
 
     false
+}
+
+/// Whether the status code's response has no content (RFC 9110 §6.4.1): 1xx, 204 and 304.
+fn status_forbids_content(status: http::StatusCode) -> bool {
+    status.is_informational()
+        || status == http::StatusCode::NO_CONTENT
+        || status == http::StatusCode::NOT_MODIFIED
 }
