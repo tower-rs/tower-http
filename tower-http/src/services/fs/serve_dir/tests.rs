@@ -546,6 +546,28 @@ async fn redirect_to_trailing_slash_with_redirect_path_prefix() {
 }
 
 #[tokio::test]
+async fn redirect_to_trailing_slash_collapses_leading_slashes() {
+    let cases = [
+        ("", "//src", "/src/"),
+        ("", "///src?key=value", "/src/?key=value"),
+        ("/", "/src", "/src/"),
+        ("/foo", "//src", "/foo/src/"),
+    ];
+
+    for (prefix, uri, expected_location) in cases {
+        let svc = ServeDir::new(".").redirect_path_prefix(prefix);
+
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+
+        assert_eq!(res.status(), StatusCode::TEMPORARY_REDIRECT);
+
+        let location = &res.headers()[http::header::LOCATION];
+        assert_eq!(location, expected_location);
+    }
+}
+
+#[tokio::test]
 async fn redirect_path_prefix_preserved_through_fallback() {
     async fn fallback<B>(_: Request<B>) -> Result<Response<Body>, Infallible> {
         Ok(Response::new(Body::empty()))
@@ -2274,6 +2296,20 @@ mod memory_backend {
 
         assert_eq!(res.status(), StatusCode::TEMPORARY_REDIRECT);
         assert_eq!(res.headers()["location"], "/sub/");
+    }
+
+    #[tokio::test]
+    async fn directory_redirect_with_non_ascii_path_from_memory() {
+        let backend = MemBackend::new().with_dir("./assets/café");
+
+        let svc = ServeDir::with_backend("assets", backend);
+
+        let uri = http::Uri::from_maybe_shared(Bytes::from_static("/café".as_bytes())).unwrap();
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+
+        assert_eq!(res.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(res.headers()["location"], "/caf%C3%A9/");
     }
 
     #[tokio::test]

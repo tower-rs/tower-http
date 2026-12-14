@@ -9,6 +9,7 @@ use crate::content_encoding::{Encoding, QValue};
 use bytes::Bytes;
 use http::{header, HeaderValue, Method, Request, Uri};
 use http_body_util::Empty;
+use percent_encoding::{utf8_percent_encode, CONTROLS};
 use std::{
     ffi::OsStr,
     io::{self, ErrorKind, SeekFrom},
@@ -454,8 +455,10 @@ async fn maybe_redirect_or_append_path<B: Backend>(
             Ok(uri) => uri,
             Err(err) => return Ok(Some(err)),
         };
-        let location = HeaderValue::from_str(&uri.to_string()).unwrap();
-        Ok(Some(OpenFileOutput::Redirect { location }))
+        match HeaderValue::from_str(&uri.to_string()) {
+            Ok(location) => Ok(Some(OpenFileOutput::Redirect { location })),
+            Err(_) => Ok(Some(OpenFileOutput::InvalidRedirectUri)),
+        }
     }
 }
 
@@ -529,19 +532,29 @@ fn append_slash_on_path(uri: Uri, redirect_path_prefix: &str) -> Result<Uri, Ope
         uri_builder = uri_builder.authority(authority);
     }
 
-    let uri_builder = if let Some(path_and_query) = path_and_query {
-        if let Some(query) = path_and_query.query() {
-            uri_builder.path_and_query(format!(
-                "{redirect_path_prefix}{}/?{}",
-                path_and_query.path(),
-                query
-            ))
-        } else {
-            uri_builder.path_and_query(format!("{redirect_path_prefix}{}/", path_and_query.path()))
-        }
-    } else {
-        uri_builder.path_and_query(format!("{redirect_path_prefix}/"))
+    let (path, query) = match &path_and_query {
+        Some(path_and_query) => (
+            path_and_query.path().trim_start_matches('/'),
+            path_and_query.query(),
+        ),
+        None => ("", None),
     };
+
+    // Collapse leading slashes so the redirect is always a path on the same
+    // origin. `//example.com/` would otherwise be read as a network-path reference.
+    let path = format!("{redirect_path_prefix}/{path}/");
+    let mut path_and_query = format!("/{}", path.trim_start_matches('/'));
+
+    if let Some(query) = query {
+        path_and_query.push('?');
+        path_and_query.push_str(query);
+    }
+
+    // The request target may contain raw non-ASCII bytes, which are not valid in
+    // a `Location` header value, so percent-encode them.
+    let path_and_query = utf8_percent_encode(&path_and_query, CONTROLS).to_string();
+
+    let uri_builder = uri_builder.path_and_query(path_and_query);
 
     uri_builder.build().map_err(|_err| {
         #[cfg(feature = "tracing")]
