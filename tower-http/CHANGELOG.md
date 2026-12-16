@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fs`: `ServeDir` and `ServeFile` now honor `If-Range`. A `Range` header is only
   served when `If-Range` is absent or matches the file's `ETag` (strong comparison)
   or `Last-Modified` date; otherwise the full file is sent with `200 OK`
+- `normalize-path`: `NormalizePath::append_trailing_slash` now collapses repeated
+  leading slashes when the path already ends with a slash, so `///foo/` becomes
+  `/foo/` like `///foo` already did
 
 # 0.7.1
 

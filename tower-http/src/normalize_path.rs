@@ -173,7 +173,7 @@ fn trim_trailing_slash(uri: &mut Uri) {
 }
 
 fn append_trailing_slash(uri: &mut Uri) {
-    if uri.path().ends_with("/") && !uri.path().ends_with("//") {
+    if uri.path().ends_with("/") && !uri.path().ends_with("//") && !uri.path().starts_with("//") {
         return;
     }
 
@@ -380,5 +380,19 @@ mod tests {
         let mut uri = "///foo".parse::<Uri>().unwrap();
         append_trailing_slash(&mut uri);
         assert_eq!(uri, "/foo/");
+    }
+
+    #[test]
+    fn append_removes_multiple_preceding_slashes_with_trailing_slash() {
+        let mut uri = "///foo/".parse::<Uri>().unwrap();
+        append_trailing_slash(&mut uri);
+        assert_eq!(uri, "/foo/");
+    }
+
+    #[test]
+    fn append_removes_multiple_preceding_slashes_with_trailing_slash_even_with_query() {
+        let mut uri = "///foo/?a=a".parse::<Uri>().unwrap();
+        append_trailing_slash(&mut uri);
+        assert_eq!(uri, "/foo/?a=a");
     }
 }
