@@ -528,6 +528,11 @@ async fn redirect_to_trailing_slash_with_redirect_path_prefix() {
         ("/foo", "/src", "/foo/src/"),
         ("/foo/", "/src", "/foo//src/"),
         ("", "/src", "/src/"),
+        ("", "//src", "/src/"),
+        ("", "///s%72c?key=value", "/s%72c/?key=value"),
+        ("", "https://other.example/src", "/src/"),
+        ("/", "/src", "/src/"),
+        (r"/\foo", "/src", "/%5Cfoo/src/"),
         ("/foo", "/src?key=value", "/foo/src/?key=value"),
         ("/foo", "/s%72c", "/foo/s%72c/"),
     ];

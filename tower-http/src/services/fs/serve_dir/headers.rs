@@ -119,10 +119,7 @@ fn for_each_etag(header: &[u8], mut predicate: impl FnMut(&[u8]) -> bool) -> boo
         }
     }
     let trimmed = trim_ows(&header[start..]);
-    if !trimmed.is_empty() && predicate(trimmed) {
-        return true;
-    }
-    false
+    !trimmed.is_empty() && predicate(trimmed)
 }
 
 /// Trim leading/trailing OWS (SP / HTAB) per RFC 9110.
