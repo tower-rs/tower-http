@@ -450,7 +450,7 @@ async fn maybe_redirect_or_append_path<B: Backend>(
         path_to_file.push("index.html");
         Ok(None)
     } else {
-        let uri = match append_slash_on_path(uri.clone(), redirect_path_prefix) {
+        let uri = match append_slash_on_path(uri, redirect_path_prefix) {
             Ok(uri) => uri,
             Err(err) => return Ok(Some(err)),
         };
@@ -511,44 +511,30 @@ async fn is_dir<B: Backend>(path_to_file: &Path, backend: &B) -> io::Result<Opti
     }
 }
 
-fn append_slash_on_path(uri: Uri, redirect_path_prefix: &str) -> Result<Uri, OpenFileOutput> {
-    let http::uri::Parts {
-        scheme,
-        authority,
-        path_and_query,
-        ..
-    } = uri.into_parts();
-
-    let mut uri_builder = Uri::builder();
-
-    if let Some(scheme) = scheme {
-        uri_builder = uri_builder.scheme(scheme);
+fn append_slash_on_path(uri: &Uri, redirect_path_prefix: &str) -> Result<Uri, OpenFileOutput> {
+    // A Location starting with "//" would be interpreted as a new authority.
+    // Normalize after prepending the prefix, which may itself be "/".
+    let path = format!("{redirect_path_prefix}{}", uri.path());
+    let path = path.trim_start_matches('/');
+    let mut location = format!("/{path}/");
+    // Browsers also treat a leading backslash as a slash in HTTP URLs.
+    if path.starts_with('\\') {
+        location.replace_range(1..2, "%5C");
+    }
+    if let Some(query) = uri.query() {
+        location.push('?');
+        location.push_str(query);
     }
 
-    if let Some(authority) = authority {
-        uri_builder = uri_builder.authority(authority);
-    }
+    Uri::builder()
+        .path_and_query(location)
+        .build()
+        .map_err(|_err| {
+            #[cfg(feature = "tracing")]
+            tracing::error!(err = ?_err, "redirect uri failed to build");
 
-    let uri_builder = if let Some(path_and_query) = path_and_query {
-        if let Some(query) = path_and_query.query() {
-            uri_builder.path_and_query(format!(
-                "{redirect_path_prefix}{}/?{}",
-                path_and_query.path(),
-                query
-            ))
-        } else {
-            uri_builder.path_and_query(format!("{redirect_path_prefix}{}/", path_and_query.path()))
-        }
-    } else {
-        uri_builder.path_and_query(format!("{redirect_path_prefix}/"))
-    };
-
-    uri_builder.build().map_err(|_err| {
-        #[cfg(feature = "tracing")]
-        tracing::error!(err = ?_err, "redirect uri failed to build");
-
-        OpenFileOutput::InvalidRedirectUri
-    })
+            OpenFileOutput::InvalidRedirectUri
+        })
 }
 
 #[test]
