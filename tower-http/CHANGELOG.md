@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new `CorsConfigurationError` for configurations that would later panic otherwise
   (for example `Access-Control-Allow-Credentials: true` combined with `Access-Control-Allow-Origin: *`), so
   user-supplied configurations can be checked up front
+- `fs`: add `ServeFile::with_backend()` to serve a single file from a custom
+  `Backend`, like `ServeDir::with_backend()`
 
 ## Fixed
 
