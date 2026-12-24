@@ -92,23 +92,6 @@ impl ServeDir<DefaultServeDirFallback> {
             backend: TokioBackend,
         }
     }
-
-    pub(crate) fn new_single_file<P>(path: P, mime: HeaderValue) -> Self
-    where
-        P: AsRef<Path>,
-    {
-        Self {
-            base: path.as_ref().to_owned(),
-            redirect_path_prefix: String::new(),
-            buf_chunk_size: DEFAULT_CAPACITY,
-            ignore_multi_range_requests: false,
-            precompressed_variants: None,
-            variant: ServeVariant::SingleFile { mime },
-            fallback: None,
-            call_fallback_on_method_not_allowed: false,
-            backend: TokioBackend,
-        }
-    }
 }
 
 impl<B: Backend> ServeDir<DefaultServeDirFallback, B> {
@@ -135,6 +118,23 @@ impl<B: Backend> ServeDir<DefaultServeDirFallback, B> {
             fallback: None,
             call_fallback_on_method_not_allowed: false,
             redirect_path_prefix: String::new(),
+            backend,
+        }
+    }
+
+    pub(crate) fn new_single_file<P>(path: P, mime: HeaderValue, backend: B) -> Self
+    where
+        P: AsRef<Path>,
+    {
+        Self {
+            base: path.as_ref().to_owned(),
+            redirect_path_prefix: String::new(),
+            buf_chunk_size: DEFAULT_CAPACITY,
+            ignore_multi_range_requests: false,
+            precompressed_variants: None,
+            variant: ServeVariant::SingleFile { mime },
+            fallback: None,
+            call_fallback_on_method_not_allowed: false,
             backend,
         }
     }

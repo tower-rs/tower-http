@@ -2296,4 +2296,54 @@ mod memory_backend {
         let body = body_into_text(res.into_body()).await;
         assert_eq!(body, "<h1>Index</h1>");
     }
+
+    #[tokio::test]
+    async fn serve_file_with_backend() {
+        let backend = MemBackend::new()
+            .with_file("mem/page.html", "<h1>Page</h1>")
+            .with_file("mem/page.html.gz", "gzipped");
+
+        let svc = ServeFile::with_backend("mem/page.html", backend).precompressed_gzip();
+
+        let res = svc
+            .clone()
+            .oneshot(Request::new(Body::empty()))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "text/html");
+        assert!(!res.headers().contains_key("content-encoding"));
+        let body = body_into_text(res.into_body()).await;
+        assert_eq!(body, "<h1>Page</h1>");
+
+        let req = Request::builder()
+            .header("accept-encoding", "gzip")
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "text/html");
+        assert_eq!(res.headers()["content-encoding"], "gzip");
+        let body = body_into_text(res.into_body()).await;
+        assert_eq!(body, "gzipped");
+    }
+
+    #[tokio::test]
+    async fn serve_file_with_backend_as_not_found_service() {
+        let backend = MemBackend::new().with_file("mem/404.html", "<h1>Not found</h1>");
+
+        let svc = ServeDir::with_backend("assets", backend.clone())
+            .not_found_service(ServeFile::with_backend("mem/404.html", backend));
+
+        let req = Request::builder()
+            .uri("/missing.txt")
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.oneshot(req).await.unwrap();
+
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert_eq!(res.headers()["content-type"], "text/html");
+        let body = body_into_text(res.into_body()).await;
+        assert_eq!(body, "<h1>Not found</h1>");
+    }
 }

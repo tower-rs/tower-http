@@ -1,6 +1,6 @@
 //! Service that serves a file.
 
-use super::ServeDir;
+use super::{Backend, DefaultServeDirFallback, ServeDir, TokioBackend};
 use http::{HeaderValue, Request};
 use mime::Mime;
 use std::{
@@ -11,7 +11,7 @@ use tower_service::Service;
 
 /// Service that serves a file.
 #[derive(Clone, Debug)]
-pub struct ServeFile(ServeDir);
+pub struct ServeFile<B = TokioBackend>(ServeDir<DefaultServeDirFallback, B>);
 
 // Note that this is just a special case of ServeDir
 impl ServeFile {
@@ -19,15 +19,7 @@ impl ServeFile {
     ///
     /// The `Content-Type` will be guessed from the file extension.
     pub fn new<P: AsRef<Path>>(path: P) -> Self {
-        let guess = mime_guess::from_path(path.as_ref());
-        let mime = guess
-            .first_raw()
-            .map(HeaderValue::from_static)
-            .unwrap_or_else(|| {
-                HeaderValue::from_str(mime::APPLICATION_OCTET_STREAM.as_ref()).unwrap()
-            });
-
-        Self(ServeDir::new_single_file(path, mime))
+        Self::with_backend(path, TokioBackend)
     }
 
     /// Create a new [`ServeFile`] with a specific mime type.
@@ -39,7 +31,27 @@ impl ServeFile {
     /// [header value]: https://docs.rs/http/latest/http/header/struct.HeaderValue.html
     pub fn new_with_mime<P: AsRef<Path>>(path: P, mime: &Mime) -> Self {
         let mime = HeaderValue::from_str(mime.as_ref()).expect("mime isn't a valid header value");
-        Self(ServeDir::new_single_file(path, mime))
+        Self(ServeDir::new_single_file(path, mime, TokioBackend))
+    }
+}
+
+impl<B: Backend> ServeFile<B> {
+    /// Create a new [`ServeFile`] with a custom [`Backend`].
+    ///
+    /// This allows serving a file from sources other than the local filesystem.
+    ///
+    /// The path is passed to the backend unchanged. The `Content-Type` will be
+    /// guessed from the file extension.
+    pub fn with_backend<P: AsRef<Path>>(path: P, backend: B) -> Self {
+        let guess = mime_guess::from_path(path.as_ref());
+        let mime = guess
+            .first_raw()
+            .map(HeaderValue::from_static)
+            .unwrap_or_else(|| {
+                HeaderValue::from_str(mime::APPLICATION_OCTET_STREAM.as_ref()).unwrap()
+            });
+
+        Self(ServeDir::new_single_file(path, mime, backend))
     }
 
     /// Informs the service that it should also look for a precompressed gzip
@@ -127,13 +139,14 @@ impl ServeFile {
     }
 }
 
-impl<ReqBody> Service<Request<ReqBody>> for ServeFile
+impl<ReqBody, B> Service<Request<ReqBody>> for ServeFile<B>
 where
     ReqBody: Send + 'static,
+    B: Backend,
 {
-    type Error = <ServeDir as Service<Request<ReqBody>>>::Error;
-    type Response = <ServeDir as Service<Request<ReqBody>>>::Response;
-    type Future = <ServeDir as Service<Request<ReqBody>>>::Future;
+    type Error = <ServeDir<DefaultServeDirFallback, B> as Service<Request<ReqBody>>>::Error;
+    type Response = <ServeDir<DefaultServeDirFallback, B> as Service<Request<ReqBody>>>::Response;
+    type Future = <ServeDir<DefaultServeDirFallback, B> as Service<Request<ReqBody>>>::Future;
 
     #[inline]
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
