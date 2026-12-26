@@ -110,7 +110,7 @@ pub use self::request::service::RequestDecompression;
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::time::Duration;
 
     use super::*;
@@ -183,6 +183,61 @@ mod tests {
         let mut res = Response::new(Body::from(buf));
         res.headers_mut()
             .insert("content-encoding", "zstd".parse().unwrap());
+        Ok(res)
+    }
+
+    #[cfg(feature = "decompression-gzip")]
+    #[tokio::test]
+    async fn multiple_content_encoding_field_lines_are_kept() {
+        let mut client = Decompression::new(service_fn(handle_double_gzip));
+
+        let req = Request::builder()
+            .header("accept-encoding", "gzip")
+            .body(Body::empty())
+            .unwrap();
+        let res = client.ready().await.unwrap().call(req).await.unwrap();
+
+        // The body is gzipped twice but this layer only decodes one coding, so
+        // the response must be left untouched: removing both `content-encoding`
+        // field lines would hand the caller gzip data with no header saying so.
+        let encodings: Vec<_> = res
+            .headers()
+            .get_all("content-encoding")
+            .iter()
+            .map(|value| value.as_bytes())
+            .collect();
+        assert_eq!(encodings, [b"gzip".as_slice(), b"gzip".as_slice()]);
+
+        let body = res.into_body();
+        let data = body.collect().await.unwrap().to_bytes();
+        let mut once = Vec::new();
+        flate2::read::GzDecoder::new(&data[..])
+            .read_to_end(&mut once)
+            .unwrap();
+        let mut twice = Vec::new();
+        flate2::read::GzDecoder::new(&once[..])
+            .read_to_end(&mut twice)
+            .unwrap();
+        assert_eq!(twice, b"Hello, World!");
+    }
+
+    #[cfg(feature = "decompression-gzip")]
+    async fn handle_double_gzip(_req: Request<Body>) -> Result<Response<Body>, Infallible> {
+        let mut once = Vec::new();
+        let mut encoder = flate2::write::GzEncoder::new(&mut once, flate2::Compression::default());
+        encoder.write_all(b"Hello, World!").unwrap();
+        encoder.finish().unwrap();
+
+        let mut twice = Vec::new();
+        let mut encoder = flate2::write::GzEncoder::new(&mut twice, flate2::Compression::default());
+        encoder.write_all(&once).unwrap();
+        encoder.finish().unwrap();
+
+        let mut res = Response::new(Body::from(twice));
+        res.headers_mut()
+            .append("content-encoding", "gzip".parse().unwrap());
+        res.headers_mut()
+            .append("content-encoding", "gzip".parse().unwrap());
         Ok(res)
     }
 
