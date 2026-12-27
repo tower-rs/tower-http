@@ -64,7 +64,7 @@ impl<S, T> Csrf<S, T> {
             let bypass = self
                 .insecure_bypass
                 .as_ref()
-                .map_or(false, |bypass| bypass(req.method(), req.uri()));
+                .is_some_and(|bypass| bypass(req.method(), req.uri()));
 
             if bypass {
                 #[cfg(feature = "tracing")]
@@ -74,7 +74,7 @@ impl<S, T> Csrf<S, T> {
 
             // Strict byte match of the raw Origin header against the registered
             // set, mirroring the Go reference's `trustedOrigins[Origin]`.
-            let trusted = origin.map_or(false, |b| self.trusted_origins.contains(b));
+            let trusted = origin.is_some_and(|b| self.trusted_origins.contains(b));
 
             if trusted {
                 #[cfg(feature = "tracing")]
@@ -97,7 +97,7 @@ impl<S, T> Csrf<S, T> {
             Some(_) => {
                 return Err(ProtectionError::new(
                     ProtectionErrorKind::CrossOriginRequest,
-                ))
+                ));
             }
         }
 
