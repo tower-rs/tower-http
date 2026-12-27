@@ -202,6 +202,51 @@ async fn cors_map_layer_smoke_without_vary_header() {
 }
 
 #[tokio::test]
+async fn very_permissive_mirrors_all_requested_headers() {
+    let svc = CorsLayer::very_permissive().layer(service_fn(|_: Request<Body>| async {
+        Ok::<_, Infallible>(Response::new(Body::empty()))
+    }));
+
+    let req = Request::builder()
+        .method(Method::OPTIONS)
+        .header(header::ORIGIN, "https://example.com")
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "PUT")
+        .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
+        .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "x-one, x-two")
+        .body(Body::empty())
+        .expect("valid preflight request");
+
+    let res = svc.oneshot(req).await.expect("infallible service");
+    let names: Vec<_> = res
+        .headers()
+        .get_all(header::ACCESS_CONTROL_ALLOW_HEADERS)
+        .iter()
+        .flat_map(|value| value.to_str().expect("ASCII header names").split(','))
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect();
+
+    assert_eq!(names, ["content-type", "x-one", "x-two"]);
+}
+
+#[test]
+fn mirrored_headers_preserve_sensitivity() {
+    for flags in [&[true][..], &[true, false], &[false, true], &[false, false]] {
+        let mut req = Request::new(());
+        for (name, &sensitive) in ["x-one", "x-two"].iter().zip(flags) {
+            let mut value = HeaderValue::from_static(name);
+            value.set_sensitive(sensitive);
+            req.headers_mut()
+                .append(header::ACCESS_CONTROL_REQUEST_HEADERS, value);
+        }
+
+        let (_, mirrored) = AllowHeaders::mirror_request()
+            .to_header(&req.into_parts().0)
+            .expect("request contains headers to mirror");
+        assert_eq!(mirrored.is_sensitive(), flags.contains(&true), "{flags:?}");
+    }
+}
+
+#[tokio::test]
 async fn cors_map_layer_smoke_with_vary_header() {
     let svc = Cors::new(service_fn(|_: Request<Body>| async {
         Ok::<_, Infallible>(Response::new(Body::empty()))

@@ -65,10 +65,13 @@ impl AllowHeaders {
     pub(super) fn to_header(&self, parts: &RequestParts) -> Option<(HeaderName, HeaderValue)> {
         let allow_headers = match &self.0 {
             AllowHeadersInner::Const(v) => v.clone()?,
-            AllowHeadersInner::MirrorRequest => parts
-                .headers
-                .get(header::ACCESS_CONTROL_REQUEST_HEADERS)?
-                .clone(),
+            AllowHeadersInner::MirrorRequest => separated_by_commas(
+                parts
+                    .headers
+                    .get_all(header::ACCESS_CONTROL_REQUEST_HEADERS)
+                    .iter()
+                    .cloned(),
+            )?,
         };
 
         Some((header::ACCESS_CONTROL_ALLOW_HEADERS, allow_headers))
