@@ -5,20 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# Unreleased
+# 0.7.2
+
+[Changes since 0.7.1](https://github.com/tower-rs/tower-http/compare/tower-http-0.7.1...tower-http-0.7.2)
 
 ## Added
 
 - `cors`: add `CorsLayer::validate()` and `Cors::validate()`, which return the
   new `CorsConfigurationError` for configurations that would later panic otherwise
   (for example `Access-Control-Allow-Credentials: true` combined with `Access-Control-Allow-Origin: *`), so
-  user-supplied configurations can be checked up front
+  user-supplied configurations can be checked up front ([#747])
 
 ## Fixed
 
 - `fs`: `ServeDir` and `ServeFile` now honor `If-Range`. A `Range` header is only
   served when `If-Range` is absent or matches the file's `ETag` (strong comparison)
-  or `Last-Modified` date; otherwise the full file is sent with `200 OK`
+  or `Last-Modified` date; otherwise the full file is sent with `200 OK` ([#754])
+- `fs`: `ServeDir` now treats paths that are too long for the filesystem
+  (`ENAMETOOLONG`) as not found, returning `404 Not Found` (or calling the fallback)
+  instead of surfacing an I/O error ([#744])
+
+[#744]: https://github.com/tower-rs/tower-http/pull/744
+[#747]: https://github.com/tower-rs/tower-http/pull/747
+[#754]: https://github.com/tower-rs/tower-http/pull/754
 
 # 0.7.1
 
