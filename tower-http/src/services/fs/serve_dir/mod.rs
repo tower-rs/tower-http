@@ -39,9 +39,20 @@ const DEFAULT_CAPACITY: usize = 65536;
 /// - The file doesn't exist
 /// - Any segment of the path contains `..`
 /// - Any segment of the path contains a backslash
+/// - The path is not written in its normal form: it contains an empty segment
+///   (`//`), a `.` segment, a percent-encoded `/`, or a percent-encoded
+///   character that needs no encoding (such as `%61` for `a`)
 /// - On unix, any segment of the path referenced as directory is actually an
 ///   existing file (`/file.html/something`)
 /// - We don't have necessary permissions to read the file
+///
+/// # Protecting a subdirectory
+///
+/// `ServeDir` serves every subdirectory, whatever routes or middleware exist for
+/// it elsewhere. Don't rely on a separate route to protect a subdirectory of a
+/// served directory: a router compares paths as text, while the file system may
+/// treat different names as the same file, for example `/Private` and `/private`
+/// on Windows and macOS. Keep protected files outside of the served directory.
 ///
 /// # Example
 ///
@@ -608,6 +619,15 @@ enum ServeVariant {
     },
 }
 
+/// Whether a percent-encoded character of `segment` needs no encoding. Those are the unreserved
+/// characters of [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-2.3).
+fn has_needless_encoding(segment: &str) -> bool {
+    segment.split('%').skip(1).any(|encoded| {
+        let byte = encoded.get(..2).map(|hex| u8::from_str_radix(hex, 16));
+        matches!(byte, Some(Ok(byte)) if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
+    })
+}
+
 impl ServeVariant {
     fn build_and_validate_path(&self, base_path: &Path, requested_path: &str) -> Option<PathBuf> {
         match self {
@@ -616,37 +636,44 @@ impl ServeVariant {
                 redirect_to_trailing_slash: _,
                 html_as_default_extension: _,
             } => {
-                let path = requested_path.trim_start_matches('/');
+                let path = requested_path.strip_prefix('/').unwrap_or(requested_path);
 
-                let path_decoded = percent_decode(path.as_ref()).decode_utf8().ok()?;
-                let path_decoded = Path::new(&*path_decoded);
-
+                // Paths are rejected rather than normalized. A router in front of this service
+                // sees the path as it was received, so another spelling of a path could skip
+                // the route, and the middleware, meant for it (#792).
                 let mut path_to_file = base_path.to_path_buf();
-                for component in path_decoded.components() {
-                    match component {
-                        Component::Normal(comp) => {
-                            // protect against paths like `/foo/c:/bar/baz` (#204)
-                            if Path::new(&comp)
-                                .components()
-                                .all(|c| matches!(c, Component::Normal(_)))
-                            {
-                                #[cfg(windows)]
-                                {
-                                    use std::os::windows::ffi::OsStrExt;
-                                    if is_reserved_dos_name(|| comp.encode_wide()) {
-                                        return None;
-                                    }
-                                }
-
-                                path_to_file.push(comp)
-                            } else {
-                                return None;
-                            }
-                        }
-                        Component::CurDir => {}
-                        Component::Prefix(_) | Component::RootDir | Component::ParentDir => {
+                let mut segments = path.split('/').peekable();
+                while let Some(segment) = segments.next() {
+                    if segment.is_empty() {
+                        // only the last segment can be empty, for the root or a trailing slash
+                        if segments.peek().is_some() {
                             return None;
                         }
+                        break;
+                    }
+
+                    if has_needless_encoding(segment) {
+                        return None;
+                    }
+
+                    let decoded = percent_decode(segment.as_bytes()).decode_utf8().ok()?;
+
+                    // The segment must be exactly one normal component. This also protects
+                    // against paths like `/foo/c:/bar/baz` (#204)
+                    let mut components = Path::new(&*decoded).components();
+                    match (components.next(), components.next()) {
+                        (Some(Component::Normal(comp)), None) if comp == &*decoded => {
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::ffi::OsStrExt;
+                                if is_reserved_dos_name(|| comp.encode_wide()) {
+                                    return None;
+                                }
+                            }
+
+                            path_to_file.push(comp)
+                        }
+                        _ => return None,
                     }
                 }
                 Some(path_to_file)

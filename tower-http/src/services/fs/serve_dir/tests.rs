@@ -528,13 +528,10 @@ async fn redirect_to_trailing_slash_with_redirect_path_prefix() {
         ("/foo", "/src", "/foo/src/"),
         ("/foo/", "/src", "/foo//src/"),
         ("", "/src", "/src/"),
-        ("", "//src", "/src/"),
-        ("", "///s%72c?key=value", "/s%72c/?key=value"),
         ("", "https://other.example/src", "/src/"),
         ("/", "/src", "/src/"),
         (r"/\foo", "/src", "/%5Cfoo/src/"),
         ("/foo", "/src?key=value", "/foo/src/?key=value"),
-        ("/foo", "/s%72c", "/foo/s%72c/"),
     ];
 
     for (prefix, uri, expected_location) in cases {
@@ -1104,6 +1101,32 @@ async fn with_fallback_svc_and_not_append_index_html_on_directories() {
 }
 
 // https://github.com/tower-rs/tower-http/issues/308
+// https://github.com/tower-rs/tower-http/issues/792
+#[tokio::test]
+async fn rejects_paths_not_in_normal_form() {
+    let svc = ServeDir::new(REPO_ROOT);
+
+    for (uri, status) in [
+        ("/test-files/index.html", StatusCode::OK),
+        ("/test-files/", StatusCode::OK),
+        ("/test-files/filename%20with%20space.txt", StatusCode::OK),
+        ("//test-files/index.html", StatusCode::NOT_FOUND),
+        ("/test-files//index.html", StatusCode::NOT_FOUND),
+        ("/test-files//", StatusCode::NOT_FOUND),
+        ("/./test-files/index.html", StatusCode::NOT_FOUND),
+        ("/%2E/test-files/index.html", StatusCode::NOT_FOUND),
+        ("/%74est-files/index.html", StatusCode::NOT_FOUND),
+        ("/test%2dfiles/index.html", StatusCode::NOT_FOUND),
+        ("/test-files%2Findex.html", StatusCode::NOT_FOUND),
+        ("/test-files%2F", StatusCode::NOT_FOUND),
+        ("/test-files%5Cindex.html", StatusCode::NOT_FOUND),
+    ] {
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let res = svc.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), status, "{uri}");
+    }
+}
+
 #[tokio::test]
 async fn calls_fallback_on_invalid_paths() {
     async fn fallback<T>(_: T) -> Result<Response<Body>, Infallible> {
