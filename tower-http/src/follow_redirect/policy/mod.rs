@@ -294,7 +294,7 @@ fn eq_origin(lhs: &Uri, rhs: &Uri) -> bool {
         _ => return false,
     };
     match (lhs.host(), rhs.host()) {
-        (Some(l), Some(r)) if l == r => {}
+        (Some(l), Some(r)) if l.eq_ignore_ascii_case(r) => {}
         _ => return false,
     }
     lhs.port_u16().unwrap_or(default_port) == rhs.port_u16().unwrap_or(default_port)
@@ -326,6 +326,29 @@ mod tests {
         assert!(!eq_origin(
             &Uri::from_static("https://example.com/"),
             &Uri::from_static("http://example.com/")
+        ));
+
+        // Scheme and host are case-insensitive.
+        assert!(eq_origin(
+            &Uri::from_static("HTTPS://Example.COM/1"),
+            &Uri::from_static("https://example.com/2")
+        ));
+        assert!(eq_origin(
+            &Uri::from_static("http://[2001:DB8::A]/"),
+            &Uri::from_static("http://[2001:db8::a]/")
+        ));
+
+        assert!(!eq_origin(
+            &Uri::from_static("https://Example.COM/"),
+            &Uri::from_static("https://example.org/")
+        ));
+        assert!(!eq_origin(
+            &Uri::from_static("http://Example.COM:8080/"),
+            &Uri::from_static("http://example.com/")
+        ));
+        assert!(!eq_origin(
+            &Uri::from_static("/"),
+            &Uri::from_static("https://example.com/")
         ));
     }
 }
