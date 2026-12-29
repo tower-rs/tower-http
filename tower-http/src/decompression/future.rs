@@ -38,6 +38,16 @@ where
 
         let res =
             if let header::Entry::Occupied(entry) = parts.headers.entry(header::CONTENT_ENCODING) {
+                // Multiple field lines mean several codings were applied in order and
+                // this layer can only decode one, so leave the response untouched
+                // rather than decoding once and removing every `content-encoding`.
+                if entry.iter().nth(1).is_some() {
+                    return Poll::Ready(Ok(Response::from_parts(
+                        parts,
+                        DecompressionBody::new(BodyInner::identity(body)),
+                    )));
+                }
+
                 let body = match entry.get().as_bytes() {
                     #[cfg(feature = "decompression-gzip")]
                     b"gzip" if self.accept.gzip() => DecompressionBody::new(BodyInner::gzip(
