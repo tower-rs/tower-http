@@ -14,7 +14,7 @@ use tower::ServiceBuilder;
 use tower_http::{
     add_extension::AddExtensionLayer,
     compression::CompressionLayer,
-    sensitive_headers::SetSensitiveHeadersLayer,
+    sensitive_headers::{SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer},
     set_header::SetResponseHeaderLayer,
     trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer},
     LatencyUnit,
@@ -66,8 +66,12 @@ async fn serve_forever(listener: TcpListener) -> std::io::Result<()> {
     // Convert our `Filter` into a `Service`
     let warp_service = warp::service(filter);
 
+    let sensitive_headers: Arc<[_]> = vec![header::AUTHORIZATION, header::COOKIE].into();
+
     // Apply middleware to our service.
     let service = ServiceBuilder::new()
+        // Mark sensitive request headers before tracing can record them.
+        .layer(SetSensitiveRequestHeadersLayer::from_shared(sensitive_headers.clone()))
         // Add high level tracing/logging to all requests
         .layer(
             TraceLayer::new_for_http()
@@ -93,11 +97,8 @@ async fn serve_forever(listener: TcpListener) -> std::io::Result<()> {
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/octet-stream"),
         ))
-        // Mark the `Authorization` and `Cookie` headers as sensitive so it doesn't show in logs
-        .layer(SetSensitiveHeadersLayer::new(vec![
-            header::AUTHORIZATION,
-            header::COOKIE,
-        ]))
+        // Mark sensitive response headers before tracing can record them.
+        .layer(SetSensitiveResponseHeadersLayer::from_shared(sensitive_headers))
         // Build our final `Service`
         .service(warp_service);
 
