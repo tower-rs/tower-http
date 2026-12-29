@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fs`: `ServeDir` and `ServeFile` now honor `If-Range`. A `Range` header is only
   served when `If-Range` is absent or matches the file's `ETag` (strong comparison)
   or `Last-Modified` date; otherwise the full file is sent with `200 OK`
+- `timeout`: `TimeoutBody` now forwards `size_hint` and `is_end_stream` to the
+  inner body instead of using the default implementations
 - `fs`: `ServeDir` now answers paths that are not in normal form as invalid instead of
   normalizing them, so they can't skip a route that protects a subdirectory. These are paths
   with an empty segment (`//`), a `.` segment, a percent-encoded `/`, or a percent-encoded
