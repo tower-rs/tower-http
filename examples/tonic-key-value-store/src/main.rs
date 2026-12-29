@@ -1,6 +1,5 @@
 use bytes::Bytes;
 use clap::Parser;
-use futures_util::StreamExt;
 use http::{header, HeaderValue};
 use http_body::Body as HttpBody;
 use proto::{
@@ -22,7 +21,7 @@ use tokio::{
 };
 use tokio_stream::{
     wrappers::{BroadcastStream, TcpListenerStream},
-    Stream,
+    Stream, StreamExt,
 };
 use tonic::{async_trait, body::Body, transport::Channel, Code, Request, Response, Status};
 use tower::{BoxError, Service, ServiceBuilder};
@@ -242,12 +241,10 @@ impl key_value_store_server::KeyValueStore for ServerImpl {
         let SubscribeRequest {} = request.into_inner();
 
         let rx = self.tx.subscribe();
-        let stream = BroadcastStream::new(rx)
-            .filter_map(|item| async move {
-                // ignore receive errors
-                item.ok()
-            })
-            .map(Ok);
+        let stream = BroadcastStream::new(rx).filter_map(|item| {
+            // ignore receive errors
+            item.ok().map(Ok)
+        });
         let stream = Box::pin(stream) as Self::SubscribeStream;
         let res = Response::new(stream);
 
