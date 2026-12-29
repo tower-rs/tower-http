@@ -191,27 +191,20 @@ mod tests {
         let addr = run_in_background().await;
 
         let client = reqwest::Client::builder().gzip(true).build().unwrap();
+        let url = format!("http://{addr}/foo");
 
-        let response = client
-            .get(format!("http://{}/foo", addr))
-            .send()
-            .await
-            .unwrap();
+        let response = client.get(&url).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         let response = client
-            .post(format!("http://{}/foo", addr))
+            .post(&url)
             .body("Hello, World!")
             .send()
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
 
-        let response = client
-            .get(format!("http://{}/foo", addr))
-            .send()
-            .await
-            .unwrap();
+        let response = client.get(&url).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let body = response.text().await.unwrap();
         assert_eq!(body, "Hello, World!");
