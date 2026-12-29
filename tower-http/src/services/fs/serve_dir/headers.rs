@@ -204,9 +204,9 @@ impl IfRange {
         last_modified: Option<&LastModified>,
     ) -> bool {
         match self {
-            IfRange::ETag(value) => etag.map_or(false, |etag| etag.strong_eq(value.as_bytes())),
+            IfRange::ETag(value) => etag.is_some_and(|etag| etag.strong_eq(value.as_bytes())),
             IfRange::Date(date) => {
-                last_modified.map_or(false, |last_modified| *date == last_modified.0)
+                last_modified.is_some_and(|last_modified| *date == last_modified.0)
             }
         }
     }
