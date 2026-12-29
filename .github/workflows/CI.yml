@@ -92,8 +92,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Remove the example crates to exclude effects to dependencies from them
-      run: rm -r ./examples/* && cargo new --lib --edition 2021 examples/dummy
+    - name: Remove the example crates from workspace to exclude effects to dependencies from them
+      run: yq -i '.workspace.members = ["tower-http"]' Cargo.toml
     - name: Resolve MSRV aware dependencies
       run: cargo update
       env:
