@@ -12,7 +12,6 @@ http = "1"
 http-body = "1"
 prost = "0.14"
 tokio = { version = "1.2.0", features = ["full"] }
-futures-util = { version = "0.3", default-features = false }
 tokio-stream = { version = "0.1", features = ["sync", "net"] }
 tonic = "0.14"
 tonic-prost = "0.14"

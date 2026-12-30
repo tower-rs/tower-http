@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `Last-Modified` date; otherwise the full file is sent with `200 OK`
 - `timeout`: `TimeoutBody` now forwards `size_hint` and `is_end_stream` to the
   inner body instead of using the default implementations
+- `fs`: `ServeDir` now treats a `HEAD` request for an invalid filename (such as one
+  containing `%00`) like `GET`: it calls the fallback or returns `404` instead of `500`
 - `fs`: `ServeDir` now answers paths that are not in normal form as invalid instead of
   normalizing them, so they can't skip a route that protects a subdirectory. These are paths
   with an empty segment (`//`), a `.` segment, a percent-encoded `/`, or a percent-encoded
