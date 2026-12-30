@@ -66,6 +66,7 @@ full = [
     "auth",
     "catch-panic",
     "compression-full",
+    "concurrency-limit",
     "cors",
     "csrf",
     "decompression-full",
@@ -92,6 +93,7 @@ full = [
 add-extension = []
 auth = ["base64", "validate-request"]
 catch-panic = ["tracing", "futures-util/std", "dep:http-body", "dep:http-body-util"]
+concurrency-limit = ["dep:tokio", "dep:http-body", "tokio-util"]
 cors = []
 csrf = []
 follow-redirect = ["futures-util", "dep:http-body", "dep:url", "tower/util"]
