@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inner body instead of using the default implementations
 - `fs`: `ServeDir` now treats a `HEAD` request for an invalid filename (such as one
   containing `%00`) like `GET`: it calls the fallback or returns `404` instead of `500`
+- `fs`: `ServeDir` now answers paths that are not in normal form as invalid instead of
+  normalizing them, so they can't skip a route that protects a subdirectory. These are paths
+  with an empty segment (`//`), a `.` segment, a percent-encoded `/`, or a percent-encoded
+  character that needs no encoding, like `%61` for `a` ([#792])
+
+[#792]: https://github.com/tower-rs/tower-http/issues/792
 
 # 0.7.1
 
