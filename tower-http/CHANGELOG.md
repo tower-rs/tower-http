@@ -862,3 +862,9 @@ http-range-header to `0.4`
 - Initial release.
 
 [CORS]: https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS
+
+## [Unreleased]
+
+### Added
+
+- Add `ServeDir::with_mime_guess_fn` for custom content types.

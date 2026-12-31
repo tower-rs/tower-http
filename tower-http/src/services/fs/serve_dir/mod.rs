@@ -13,6 +13,7 @@ use std::{
     convert::Infallible,
     io,
     path::{Component, Path, PathBuf},
+    sync::Arc,
     task::{Context, Poll},
 };
 use tower_service::Service;
@@ -65,6 +66,16 @@ pub struct ServeDir<F = DefaultServeDirFallback, B = TokioBackend> {
     fallback: Option<F>,
     call_fallback_on_method_not_allowed: bool,
     backend: B,
+    mime_guess_fn: Option<MimeGuessFn>,
+}
+
+#[derive(Clone)]
+struct MimeGuessFn(Arc<dyn Fn(&Path) -> Option<HeaderValue> + Send + Sync>);
+
+impl std::fmt::Debug for MimeGuessFn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MimeGuessFn(..)")
+    }
 }
 
 impl ServeDir<DefaultServeDirFallback> {
@@ -90,6 +101,7 @@ impl ServeDir<DefaultServeDirFallback> {
             fallback: None,
             call_fallback_on_method_not_allowed: false,
             backend: TokioBackend,
+            mime_guess_fn: None,
         }
     }
 
@@ -107,6 +119,7 @@ impl ServeDir<DefaultServeDirFallback> {
             fallback: None,
             call_fallback_on_method_not_allowed: false,
             backend: TokioBackend,
+            mime_guess_fn: None,
         }
     }
 }
@@ -136,6 +149,7 @@ impl<B: Backend> ServeDir<DefaultServeDirFallback, B> {
             call_fallback_on_method_not_allowed: false,
             redirect_path_prefix: String::new(),
             backend,
+            mime_guess_fn: None,
         }
     }
 }
@@ -205,6 +219,18 @@ impl<F, B: Backend> ServeDir<F, B> {
     /// The default is the empty string.
     pub fn redirect_path_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.redirect_path_prefix = prefix.into();
+        self
+    }
+
+    /// Override the guessed MIME type for a requested file.
+    ///
+    /// The callback receives the path to the file and may return a content type. Returning
+    /// `None` keeps the default extension-based MIME guess.
+    pub fn with_mime_guess_fn(
+        mut self,
+        mime_guess_fn: impl Fn(&Path) -> Option<HeaderValue> + Send + Sync + 'static,
+    ) -> Self {
+        self.mime_guess_fn = Some(MimeGuessFn(Arc::new(mime_guess_fn)));
         self
     }
 
@@ -327,6 +353,7 @@ impl<F, B: Backend> ServeDir<F, B> {
             fallback: Some(new_fallback),
             call_fallback_on_method_not_allowed: self.call_fallback_on_method_not_allowed,
             backend: self.backend,
+            mime_guess_fn: self.mime_guess_fn,
         }
     }
 
@@ -512,6 +539,7 @@ impl<F, B: Backend> ServeDir<F, B> {
             ignore_multi_range_requests,
             precompression_configured,
             backend: self.backend.clone(),
+            mime_guess_fn: self.mime_guess_fn.clone(),
         }));
 
         ResponseFuture::open_file_future(open_file_future, fallback_and_request)
