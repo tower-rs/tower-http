@@ -64,6 +64,7 @@ pub(super) struct OpenFileRequest<B> {
     pub(super) ignore_multi_range_requests: bool,
     pub(super) precompression_configured: bool,
     pub(super) backend: B,
+    pub(super) mime_guess_fn: Option<super::MimeGuessFn>,
 }
 
 pub(super) async fn open_file<B: Backend>(
@@ -80,6 +81,7 @@ pub(super) async fn open_file<B: Backend>(
         ignore_multi_range_requests,
         precompression_configured,
         backend,
+        mime_guess_fn,
     } = request;
     let preconditions = Preconditions {
         if_match: req
@@ -127,11 +129,16 @@ pub(super) async fn open_file<B: Backend>(
                 return Ok(output);
             }
 
-            mime_guess::from_path(&path_to_file)
-                .first_raw()
-                .map(HeaderValue::from_static)
+            mime_guess_fn
+                .as_ref()
+                .and_then(|guess| (guess.0)(&path_to_file))
                 .unwrap_or_else(|| {
-                    HeaderValue::from_str(mime::APPLICATION_OCTET_STREAM.as_ref()).unwrap()
+                    mime_guess::from_path(&path_to_file)
+                        .first_raw()
+                        .map(HeaderValue::from_static)
+                        .unwrap_or_else(|| {
+                            HeaderValue::from_str(mime::APPLICATION_OCTET_STREAM.as_ref()).unwrap()
+                        })
                 })
         }
 

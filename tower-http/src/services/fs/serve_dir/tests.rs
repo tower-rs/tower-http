@@ -2334,3 +2334,23 @@ mod memory_backend {
         assert_eq!(body, "<h1>Index</h1>");
     }
 }
+
+#[tokio::test]
+async fn custom_mime_guess_overrides_extensionless_file() {
+    let svc = ServeDir::new(TEST_FILES_DIR).with_mime_guess_fn(|path| {
+        path.extension()
+            .is_none()
+            .then(|| http::HeaderValue::from_static("application/x-custom"))
+    });
+
+    let request = Request::builder()
+        .uri("/extensionless_precompressed")
+        .body(Body::empty())
+        .unwrap();
+    let response = svc.oneshot(request).await.unwrap();
+
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/x-custom"
+    );
+}
