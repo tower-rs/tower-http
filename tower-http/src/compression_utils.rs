@@ -395,22 +395,30 @@ impl<S, E> StreamErrorIntoIoError<S, E> {
         }
     }
 
-    /// Get a reference to the inner body
+    /// Get a pinned mutable reference to the inner stream
+    pub(crate) fn get_pin_mut(self: Pin<&mut Self>) -> Pin<&mut S> {
+        self.project().inner
+    }
+}
+
+#[cfg(any(
+    feature = "decompression-gzip",
+    feature = "decompression-deflate",
+    feature = "decompression-br",
+    feature = "decompression-zstd",
+))]
+impl<S, E> StreamErrorIntoIoError<S, E> {
+    /// Get a reference to the inner stream
     pub(crate) fn get_ref(&self) -> &S {
         &self.inner
     }
 
-    /// Get a mutable reference to the inner inner
+    /// Get a mutable reference to the inner stream
     pub(crate) fn get_mut(&mut self) -> &mut S {
         &mut self.inner
     }
 
-    /// Get a pinned mutable reference to the inner inner
-    pub(crate) fn get_pin_mut(self: Pin<&mut Self>) -> Pin<&mut S> {
-        self.project().inner
-    }
-
-    /// Consume `self`, returning the inner inner
+    /// Consume `self`, returning the inner stream
     pub(crate) fn into_inner(self) -> S {
         self.inner
     }

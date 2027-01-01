@@ -152,6 +152,124 @@ mod tests {
         assert_eq!(trailers["foo"], "bar");
     }
 
+    async fn compress_body<B: http_body::Body>(body: B, encoding: &str) -> CompressionBody<B> {
+        let svc = service_fn(|req: Request<B>| async {
+            Ok::<_, Infallible>(Response::new(req.into_body()))
+        });
+        let req = Request::builder()
+            .header(ACCEPT_ENCODING, encoding)
+            .body(body)
+            .unwrap();
+        let res = Compression::new(svc)
+            .compress_when(Always)
+            .oneshot(req)
+            .await
+            .unwrap();
+        assert_eq!(res.headers()[CONTENT_ENCODING], encoding);
+        res.into_body()
+    }
+
+    fn streaming_body() -> (tokio::sync::mpsc::UnboundedSender<Bytes>, Body) {
+        use futures_util::{stream, StreamExt};
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let stream = stream::poll_fn(move |cx| rx.poll_recv(cx)).map(Ok::<_, Infallible>);
+        (tx, Body::from_stream(stream))
+    }
+
+    #[tokio::test]
+    async fn flushes_streaming_responses_on_pending() {
+        use async_compression::tokio::bufread::{
+            BrotliDecoder, GzipDecoder, ZlibDecoder, ZstdDecoder,
+        };
+        use futures_util::{FutureExt, TryStreamExt};
+        use tokio::io::AsyncRead;
+
+        for encoding in ["gzip", "deflate", "br", "zstd"] {
+            let (tx, body) = streaming_body();
+            let mut body = compress_body(body, encoding).await;
+            assert!(body.frame().now_or_never().is_none());
+            tx.send(Bytes::from_static(b"first")).unwrap();
+
+            // A gzip header alone isn't enough: the first chunk must be decodable
+            // while the producer is still waiting to send the next one.
+            let stream = body
+                .into_data_stream()
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err));
+            let reader = StreamReader::new(stream);
+            let mut decoder: Box<dyn AsyncRead + Unpin> = match encoding {
+                "gzip" => Box::new(GzipDecoder::new(reader)),
+                "deflate" => Box::new(ZlibDecoder::new(reader)),
+                "br" => Box::new(BrotliDecoder::new(reader)),
+                "zstd" => Box::new(ZstdDecoder::new(reader)),
+                _ => unreachable!(),
+            };
+            let mut decoded = Vec::new();
+            assert!(decoder.read_to_end(&mut decoded).now_or_never().is_none());
+            assert_eq!(decoded, b"first", "{encoding}");
+
+            tx.send(Bytes::from_static(b"second")).unwrap();
+            assert!(decoder.read_to_end(&mut decoded).now_or_never().is_none());
+            assert_eq!(decoded, b"firstsecond", "{encoding}");
+
+            tx.send(Bytes::from_static(b"last")).unwrap();
+            drop(tx);
+            decoder.read_to_end(&mut decoded).await.unwrap();
+            assert_eq!(decoded, b"firstsecondlast", "{encoding}");
+        }
+    }
+
+    #[tokio::test]
+    async fn gzip_does_not_flush_ready_frames_or_idle_polls() {
+        use futures_util::FutureExt;
+
+        async fn compress(chunks: &[&'static str]) -> Vec<u8> {
+            let (tx, body) = streaming_body();
+            let mut body = compress_body(body, "gzip").await;
+            for &chunk in chunks {
+                tx.send(Bytes::from(chunk)).unwrap();
+            }
+            let mut bytes = Vec::new();
+            while let Some(frame) = body.frame().now_or_never() {
+                let data = frame.unwrap().unwrap().into_data().unwrap();
+                assert!(!data.is_empty());
+                bytes.extend_from_slice(&data);
+            }
+            tx.send(Bytes::new()).unwrap();
+            assert!(body.frame().now_or_never().is_none());
+            assert!(body.frame().now_or_never().is_none());
+            drop(tx);
+            bytes.extend_from_slice(&body.collect().await.unwrap().to_bytes());
+            bytes
+        }
+
+        // Splitting the same input into immediately ready frames should not
+        // introduce extra sync flushes between them.
+        let split = compress(&["first", "", "second"]).await;
+        assert_eq!(split, compress(&["firstsecond"]).await);
+    }
+
+    #[tokio::test]
+    async fn gzip_resumes_partially_written_data() {
+        use bytes::Buf;
+
+        // A non-contiguous frame large enough to yield compressed output
+        // before both segments have been consumed.
+        let data = Bytes::from(
+            (0..32_768u32)
+                .flat_map(u32::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
+        let frame = data.slice(..65_537).chain(data.slice(65_537..));
+        let body = compress_body(http_body_util::Full::new(frame), "gzip").await;
+        let compressed = body.collect().await.unwrap().to_bytes();
+        let mut decoded = Vec::new();
+        GzDecoder::new(&compressed[..])
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, data);
+    }
+
     #[tokio::test]
     async fn x_gzip_works() {
         let svc = service_fn(handle);

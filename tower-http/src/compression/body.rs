@@ -1,30 +1,21 @@
-#![allow(unused_imports)]
-
-use crate::compression::CompressionLevel;
-use crate::{
-    compression_utils::{AsyncReadBody, BodyIntoStream, DecorateAsyncRead, WrapBody},
-    BoxError,
-};
+use crate::{compression::CompressionLevel, BoxError};
 #[cfg(feature = "compression-br")]
-use async_compression::tokio::bufread::BrotliEncoder;
+use async_compression::tokio::write::BrotliEncoder;
 #[cfg(feature = "compression-gzip")]
-use async_compression::tokio::bufread::GzipEncoder;
+use async_compression::tokio::write::GzipEncoder;
 #[cfg(feature = "compression-deflate")]
-use async_compression::tokio::bufread::ZlibEncoder;
+use async_compression::tokio::write::ZlibEncoder;
 #[cfg(feature = "compression-zstd")]
-use async_compression::tokio::bufread::ZstdEncoder;
-
+use async_compression::tokio::write::ZstdEncoder;
 use bytes::{Buf, Bytes};
-use http::HeaderMap;
-use http_body::Body;
+use http_body::{Body, Frame};
 use pin_project_lite::pin_project;
 use std::{
-    io,
-    marker::PhantomData,
+    io, mem,
     pin::Pin,
     task::{ready, Context, Poll},
 };
-use tokio_util::io::StreamReader;
+use tokio::io::AsyncWrite;
 
 use super::pin_project_cfg::pin_project_cfg;
 
@@ -66,13 +57,13 @@ where
     pub fn get_ref(&self) -> &B {
         match &self.inner {
             #[cfg(feature = "compression-gzip")]
-            BodyInner::Gzip { inner } => inner.read.get_ref().get_ref().get_ref().get_ref(),
+            BodyInner::Gzip { inner } => &inner.body,
             #[cfg(feature = "compression-deflate")]
-            BodyInner::Deflate { inner } => inner.read.get_ref().get_ref().get_ref().get_ref(),
+            BodyInner::Deflate { inner } => &inner.body,
             #[cfg(feature = "compression-br")]
-            BodyInner::Brotli { inner } => inner.read.get_ref().get_ref().get_ref().get_ref(),
+            BodyInner::Brotli { inner } => &inner.body,
             #[cfg(feature = "compression-zstd")]
-            BodyInner::Zstd { inner } => inner.read.get_ref().get_ref().get_ref().get_ref(),
+            BodyInner::Zstd { inner } => &inner.body,
             BodyInner::Identity { inner } => inner,
         }
     }
@@ -81,13 +72,13 @@ where
     pub fn get_mut(&mut self) -> &mut B {
         match &mut self.inner {
             #[cfg(feature = "compression-gzip")]
-            BodyInner::Gzip { inner } => inner.read.get_mut().get_mut().get_mut().get_mut(),
+            BodyInner::Gzip { inner } => &mut inner.body,
             #[cfg(feature = "compression-deflate")]
-            BodyInner::Deflate { inner } => inner.read.get_mut().get_mut().get_mut().get_mut(),
+            BodyInner::Deflate { inner } => &mut inner.body,
             #[cfg(feature = "compression-br")]
-            BodyInner::Brotli { inner } => inner.read.get_mut().get_mut().get_mut().get_mut(),
+            BodyInner::Brotli { inner } => &mut inner.body,
             #[cfg(feature = "compression-zstd")]
-            BodyInner::Zstd { inner } => inner.read.get_mut().get_mut().get_mut().get_mut(),
+            BodyInner::Zstd { inner } => &mut inner.body,
             BodyInner::Identity { inner } => inner,
         }
     }
@@ -96,37 +87,13 @@ where
     pub fn get_pin_mut(self: Pin<&mut Self>) -> Pin<&mut B> {
         match self.project().inner.project() {
             #[cfg(feature = "compression-gzip")]
-            BodyInnerProj::Gzip { inner } => inner
-                .project()
-                .read
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut(),
+            BodyInnerProj::Gzip { inner } => inner.project().body,
             #[cfg(feature = "compression-deflate")]
-            BodyInnerProj::Deflate { inner } => inner
-                .project()
-                .read
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut(),
+            BodyInnerProj::Deflate { inner } => inner.project().body,
             #[cfg(feature = "compression-br")]
-            BodyInnerProj::Brotli { inner } => inner
-                .project()
-                .read
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut(),
+            BodyInnerProj::Brotli { inner } => inner.project().body,
             #[cfg(feature = "compression-zstd")]
-            BodyInnerProj::Zstd { inner } => inner
-                .project()
-                .read
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut()
-                .get_pin_mut(),
+            BodyInnerProj::Zstd { inner } => inner.project().body,
             BodyInnerProj::Identity { inner } => inner,
         }
     }
@@ -135,49 +102,17 @@ where
     pub fn into_inner(self) -> B {
         match self.inner {
             #[cfg(feature = "compression-gzip")]
-            BodyInner::Gzip { inner } => inner
-                .read
-                .into_inner()
-                .into_inner()
-                .into_inner()
-                .into_inner(),
+            BodyInner::Gzip { inner } => inner.body,
             #[cfg(feature = "compression-deflate")]
-            BodyInner::Deflate { inner } => inner
-                .read
-                .into_inner()
-                .into_inner()
-                .into_inner()
-                .into_inner(),
+            BodyInner::Deflate { inner } => inner.body,
             #[cfg(feature = "compression-br")]
-            BodyInner::Brotli { inner } => inner
-                .read
-                .into_inner()
-                .into_inner()
-                .into_inner()
-                .into_inner(),
+            BodyInner::Brotli { inner } => inner.body,
             #[cfg(feature = "compression-zstd")]
-            BodyInner::Zstd { inner } => inner
-                .read
-                .into_inner()
-                .into_inner()
-                .into_inner()
-                .into_inner(),
+            BodyInner::Zstd { inner } => inner.body,
             BodyInner::Identity { inner } => inner,
         }
     }
 }
-
-#[cfg(feature = "compression-gzip")]
-type GzipBody<B> = WrapBody<GzipEncoder<B>>;
-
-#[cfg(feature = "compression-deflate")]
-type DeflateBody<B> = WrapBody<ZlibEncoder<B>>;
-
-#[cfg(feature = "compression-br")]
-type BrotliBody<B> = WrapBody<BrotliEncoder<B>>;
-
-#[cfg(feature = "compression-zstd")]
-type ZstdBody<B> = WrapBody<ZstdEncoder<B>>;
 
 pin_project_cfg! {
     #[project = BodyInnerProj]
@@ -188,22 +123,22 @@ pin_project_cfg! {
         #[cfg(feature = "compression-gzip")]
         Gzip {
             #[pin]
-            inner: GzipBody<B>,
+            inner: EncodeBody<B, GzipEncoder<Vec<u8>>>,
         },
         #[cfg(feature = "compression-deflate")]
         Deflate {
             #[pin]
-            inner: DeflateBody<B>,
+            inner: EncodeBody<B, ZlibEncoder<Vec<u8>>>,
         },
         #[cfg(feature = "compression-br")]
         Brotli {
             #[pin]
-            inner: BrotliBody<B>,
+            inner: EncodeBody<B, BrotliEncoder<Vec<u8>>>,
         },
         #[cfg(feature = "compression-zstd")]
         Zstd {
             #[pin]
-            inner: ZstdBody<B>,
+            inner: EncodeBody<B, ZstdEncoder<Vec<u8>>>,
         },
         Identity {
             #[pin]
@@ -214,23 +149,53 @@ pin_project_cfg! {
 
 impl<B: Body> BodyInner<B> {
     #[cfg(feature = "compression-gzip")]
-    pub(crate) fn gzip(inner: WrapBody<GzipEncoder<B>>) -> Self {
-        Self::Gzip { inner }
+    pub(crate) fn gzip(body: B, quality: CompressionLevel) -> Self {
+        let encoder = GzipEncoder::with_quality(Vec::new(), quality.into_async_compression());
+        Self::Gzip {
+            inner: EncodeBody::new(body, encoder),
+        }
     }
 
     #[cfg(feature = "compression-deflate")]
-    pub(crate) fn deflate(inner: WrapBody<ZlibEncoder<B>>) -> Self {
-        Self::Deflate { inner }
+    pub(crate) fn deflate(body: B, quality: CompressionLevel) -> Self {
+        let encoder = ZlibEncoder::with_quality(Vec::new(), quality.into_async_compression());
+        Self::Deflate {
+            inner: EncodeBody::new(body, encoder),
+        }
     }
 
     #[cfg(feature = "compression-br")]
-    pub(crate) fn brotli(inner: WrapBody<BrotliEncoder<B>>) -> Self {
-        Self::Brotli { inner }
+    pub(crate) fn brotli(body: B, quality: CompressionLevel) -> Self {
+        // Use the same default as NGINX for on-the-fly compression. Brotli's
+        // default level of 11 is too slow for this use case.
+        let level = match quality {
+            CompressionLevel::Default => async_compression::Level::Precise(4),
+            other => other.into_async_compression(),
+        };
+        let encoder = BrotliEncoder::with_quality(Vec::new(), level);
+        Self::Brotli {
+            inner: EncodeBody::new(body, encoder),
+        }
     }
 
     #[cfg(feature = "compression-zstd")]
-    pub(crate) fn zstd(inner: WrapBody<ZstdEncoder<B>>) -> Self {
-        Self::Zstd { inner }
+    pub(crate) fn zstd(body: B, quality: CompressionLevel) -> Self {
+        // Chromium limits the window to 8 MB (https://issues.chromium.org/issues/41493659).
+        // Level 17 is the first level with an 8 MB window. Setting the limit for
+        // lower levels would increase the window size.
+        let level = quality.into_async_compression();
+        let encoder = if matches!(
+            quality,
+            CompressionLevel::Best | CompressionLevel::Precise(17..)
+        ) {
+            let params = [async_compression::zstd::CParameter::window_log(23)];
+            ZstdEncoder::with_quality_and_params(Vec::new(), level, &params)
+        } else {
+            ZstdEncoder::with_quality(Vec::new(), level)
+        };
+        Self::Zstd {
+            inner: EncodeBody::new(body, encoder),
+        }
     }
 
     pub(crate) fn identity(inner: B) -> Self {
@@ -252,13 +217,13 @@ where
     ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
         match self.project().inner.project() {
             #[cfg(feature = "compression-gzip")]
-            BodyInnerProj::Gzip { inner } => inner.poll_frame(cx),
+            BodyInnerProj::Gzip { inner } => inner.poll_frame(cx, GzipEncoder::get_mut),
             #[cfg(feature = "compression-deflate")]
-            BodyInnerProj::Deflate { inner } => inner.poll_frame(cx),
+            BodyInnerProj::Deflate { inner } => inner.poll_frame(cx, ZlibEncoder::get_mut),
             #[cfg(feature = "compression-br")]
-            BodyInnerProj::Brotli { inner } => inner.poll_frame(cx),
+            BodyInnerProj::Brotli { inner } => inner.poll_frame(cx, BrotliEncoder::get_mut),
             #[cfg(feature = "compression-zstd")]
-            BodyInnerProj::Zstd { inner } => inner.poll_frame(cx),
+            BodyInnerProj::Zstd { inner } => inner.poll_frame(cx, ZstdEncoder::get_mut),
             BodyInnerProj::Identity { inner } => match ready!(inner.poll_frame(cx)) {
                 Some(Ok(frame)) => {
                     let frame = frame.map_data(|mut buf| buf.copy_to_bytes(buf.remaining()));
@@ -287,101 +252,120 @@ where
     }
 }
 
-#[cfg(feature = "compression-gzip")]
-impl<B> DecorateAsyncRead for GzipEncoder<B>
-where
-    B: Body,
-{
-    type Input = AsyncReadBody<B>;
-    type Output = GzipEncoder<Self::Input>;
-
-    fn apply(input: Self::Input, quality: CompressionLevel) -> Self::Output {
-        GzipEncoder::with_quality(input, quality.into_async_compression())
-    }
-
-    fn get_pin_mut(pinned: Pin<&mut Self::Output>) -> Pin<&mut Self::Input> {
-        pinned.get_pin_mut()
+pin_project! {
+    pub(crate) struct EncodeBody<B, E>
+    where
+        B: Body,
+    {
+        #[pin]
+        body: B,
+        encoder: E,
+        state: State<B::Data>,
+        needs_flush: bool,
     }
 }
 
-#[cfg(feature = "compression-deflate")]
-impl<B> DecorateAsyncRead for ZlibEncoder<B>
-where
-    B: Body,
-{
-    type Input = AsyncReadBody<B>;
-    type Output = ZlibEncoder<Self::Input>;
-
-    fn apply(input: Self::Input, quality: CompressionLevel) -> Self::Output {
-        ZlibEncoder::with_quality(input, quality.into_async_compression())
-    }
-
-    fn get_pin_mut(pinned: Pin<&mut Self::Output>) -> Pin<&mut Self::Input> {
-        pinned.get_pin_mut()
-    }
+enum State<D> {
+    Reading,
+    Writing(D),
+    Finishing(Option<Frame<D>>),
+    Trailers(Option<Frame<D>>),
+    Done,
 }
 
-#[cfg(feature = "compression-br")]
-impl<B> DecorateAsyncRead for BrotliEncoder<B>
-where
-    B: Body,
-{
-    type Input = AsyncReadBody<B>;
-    type Output = BrotliEncoder<Self::Input>;
-
-    fn apply(input: Self::Input, quality: CompressionLevel) -> Self::Output {
-        // The brotli crate used under the hood here has a default compression level of 11,
-        // which is the max for brotli. This causes extremely slow compression times, so we
-        // manually set a default of 4 here.
-        //
-        // This is the same default used by NGINX for on-the-fly brotli compression.
-        let level = match quality {
-            CompressionLevel::Default => async_compression::Level::Precise(4),
-            other => other.into_async_compression(),
-        };
-        BrotliEncoder::with_quality(input, level)
-    }
-
-    fn get_pin_mut(pinned: Pin<&mut Self::Output>) -> Pin<&mut Self::Input> {
-        pinned.get_pin_mut()
-    }
-}
-
-#[cfg(feature = "compression-zstd")]
-impl<B> DecorateAsyncRead for ZstdEncoder<B>
-where
-    B: Body,
-{
-    type Input = AsyncReadBody<B>;
-    type Output = ZstdEncoder<Self::Input>;
-
-    fn apply(input: Self::Input, quality: CompressionLevel) -> Self::Output {
-        // See https://issues.chromium.org/issues/41493659:
-        //  "For memory usage reasons, Chromium limits the window size to 8MB"
-        // See https://datatracker.ietf.org/doc/html/rfc8878#name-window-descriptor
-        //  "For improved interoperability, it's recommended for decoders to support values
-        //  of Window_Size up to 8 MB and for encoders not to generate frames requiring a
-        //  Window_Size larger than 8 MB."
-        // Level 17 in zstd (as of v1.5.6) is the first level with a window size of 8 MB (2^23):
-        // https://github.com/facebook/zstd/blob/v1.5.6/lib/compress/clevels.h#L25-L51
-        // Set the parameter for all levels >= 17. This will either have no effect (but reduce
-        // the risk of future changes in zstd) or limit the window log to 8MB.
-        let needs_window_limit = match quality {
-            CompressionLevel::Best => true, // level 20
-            CompressionLevel::Precise(level) => level >= 17,
-            _ => false,
-        };
-        // The parameter is not set for levels below 17 as it will increase the window size
-        // for those levels.
-        if needs_window_limit {
-            let params = [async_compression::zstd::CParameter::window_log(23)];
-            ZstdEncoder::with_quality_and_params(input, quality.into_async_compression(), &params)
-        } else {
-            ZstdEncoder::with_quality(input, quality.into_async_compression())
+impl<B: Body, E: AsyncWrite + Unpin> EncodeBody<B, E> {
+    fn new(body: B, encoder: E) -> Self {
+        Self {
+            body,
+            encoder,
+            state: State::Reading,
+            needs_flush: false,
         }
     }
 
-    fn get_pin_mut(pinned: Pin<&mut Self::Output>) -> Pin<&mut Self::Input> {
-        pinned.get_pin_mut()
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        output: impl Fn(&mut E) -> &mut Vec<u8>,
+    ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>>
+    where
+        B::Error: Into<BoxError>,
+    {
+        // Don't buffer the compressed form of an arbitrarily large body frame.
+        const CHUNK_SIZE: usize = 8192;
+        let mut this = self.project();
+        loop {
+            match this.state {
+                State::Reading => match this.body.as_mut().poll_frame(cx) {
+                    Poll::Ready(Some(Ok(frame))) => {
+                        *this.state = match frame.into_data() {
+                            Ok(data) => State::Writing(data),
+                            Err(frame) => State::Finishing(Some(frame)),
+                        };
+                    }
+                    Poll::Ready(Some(Err(err))) => return Poll::Ready(Some(Err(err.into()))),
+                    Poll::Ready(None) => *this.state = State::Finishing(None),
+                    Poll::Pending if *this.needs_flush => {
+                        // Only flush once per stall, not between immediately ready
+                        // frames or when polled again without new input.
+                        ready!(Pin::new(&mut *this.encoder).poll_flush(cx))?;
+                        *this.needs_flush = false;
+                        if output(this.encoder).is_empty() {
+                            return Poll::Pending;
+                        }
+                        break;
+                    }
+                    Poll::Pending => return Poll::Pending,
+                },
+                State::Writing(data) => {
+                    if !data.has_remaining() {
+                        *this.state = State::Reading;
+                        continue;
+                    }
+                    let chunk = data.chunk();
+                    let chunk = &chunk[..chunk.len().min(CHUNK_SIZE)];
+                    let n = ready!(Pin::new(&mut *this.encoder).poll_write(cx, chunk))?;
+                    if n == 0 {
+                        let err = io::Error::from(io::ErrorKind::WriteZero);
+                        return Poll::Ready(Some(Err(err.into())));
+                    }
+                    data.advance(n);
+                    *this.needs_flush = true;
+                    if output(this.encoder).len() >= CHUNK_SIZE {
+                        break;
+                    }
+                }
+                State::Finishing(frame) => {
+                    ready!(Pin::new(&mut *this.encoder).poll_shutdown(cx))?;
+                    *this.state = match frame.take() {
+                        Some(frame) => State::Trailers(Some(frame)),
+                        None => State::Done,
+                    };
+                    if !output(this.encoder).is_empty() {
+                        break;
+                    }
+                }
+                State::Trailers(frame) => {
+                    let frame = match frame.take() {
+                        Some(frame) => frame,
+                        None => match ready!(this.body.poll_frame(cx)) {
+                            Some(Ok(frame)) => frame,
+                            Some(Err(err)) => return Poll::Ready(Some(Err(err.into()))),
+                            None => return Poll::Ready(None),
+                        },
+                    };
+                    if frame.data_ref().map_or(false, Buf::has_remaining) {
+                        return Poll::Ready(Some(Err("unexpected data after trailers".into())));
+                    }
+                    return Poll::Ready(Some(Ok(
+                        frame.map_data(|mut data| data.copy_to_bytes(data.remaining()))
+                    )));
+                }
+                State::Done => return Poll::Ready(None),
+            }
+        }
+
+        let bytes = mem::take(output(this.encoder));
+        Poll::Ready(Some(Ok(Frame::data(Bytes::from(bytes)))))
     }
 }
